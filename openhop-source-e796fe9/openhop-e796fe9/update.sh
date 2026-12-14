@@ -2,6 +2,26 @@
 # Update this source checkout and its Linux desktop installation.
 set -euo pipefail
 fail() { printf 'Update failed: %s\n' "$*" >&2; exit 1; }
+# Close any open openhop window so the next launch picks up the update: the old
+# window would keep running the old code and keep showing old errors. Background
+# workers (--worker keeper/guard) must keep running.
+close_app_window() {
+    local pid cmd
+    command -v pgrep >/dev/null || return 0
+    for pid in $(pgrep -f openhop_app 2>/dev/null || true); do
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        [[ "$pid" == "$$" || "$pid" == "$PPID" ]] && continue
+        cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+        case "$cmd" in
+            *python*openhop_app*--worker*|*python*openhop_app*--lane*|*python*openhop_app*--hop*|*python*openhop_app*--doctor*|*python*openhop_app*--firewall*)
+                continue ;;
+            *python*openhop_app*)
+                kill "$pid" 2>/dev/null || true ;;
+        esac
+    done
+    sleep 1
+}
+
 [[ $(uname -s) == Linux ]] || fail 'this updater requires Linux.'
 [[ $(id -u) != 0 ]] || fail 'run as your desktop user, not with sudo.'
 command -v git >/dev/null || fail 'install git first.'
@@ -28,7 +48,7 @@ fi
 git pull --ff-only "$REMOTE" "$REF"
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/openhop"
 # Close the running app first: a stale instance would keep showing old errors.
-pkill -f "$DEST/venv/bin/python3 -m openhop_app" 2>/dev/null || true
+close_app_window
 ACTIVE=()
 if command -v systemctl >/dev/null; then
     for unit in openhop-keeper.service openhop-guard.service; do

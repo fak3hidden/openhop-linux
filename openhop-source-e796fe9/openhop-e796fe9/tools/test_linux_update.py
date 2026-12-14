@@ -17,7 +17,7 @@ class UpdateTests(unittest.TestCase):
             commands = {
                 'uname': 'echo Linux',
                 'id': 'echo 1000',
-                'pkill': 'echo "pkill $*" >> "$CALLS"; exit 1',
+                'pgrep': 'echo "pgrep $*" >> "$CALLS"; exit 1',
                 'git': '''echo "git $*" >> "$CALLS"
 case "$*" in
   'rev-parse --show-toplevel') echo /fake/repo ;;
@@ -57,7 +57,7 @@ esac''',
         rc, log, out = self.run_update()
         self.assertEqual(rc, 0, out)
         self.assertIn('git pull --ff-only origin refs/heads/feature', log)
-        self.assertIn('pkill -f', log)
+        self.assertIn('pgrep -f openhop_app', log)
         self.assertIn('systemctl --user stop openhop-keeper.service', log)
         self.assertIn('systemctl --user start openhop-keeper.service', log)
         self.assertNotIn('start openhop-guard.service', log)

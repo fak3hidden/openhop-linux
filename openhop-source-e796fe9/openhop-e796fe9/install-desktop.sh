@@ -8,9 +8,27 @@ DEST="${XDG_DATA_HOME:-$HOME/.local/share}/openhop"
 command -v python3 >/dev/null || { echo 'Install Python 3.10+ and its venv package first.' >&2; exit 1; }
 python3 -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
 command -v warp-cli >/dev/null || { echo 'Install Cloudflare WARP and accept its terms before continuing.' >&2; exit 1; }
-# Close a running copy first: the launcher signals the existing window, so a
-# stale instance would keep running (and showing old errors) after the update.
-pkill -f "$DEST/venv/bin/python3 -m openhop_app" 2>/dev/null || true
+# Close any open openhop window so the next launch picks up the update: the old
+# window would keep running the old code and keep showing old errors. Background
+# workers (--worker keeper/guard) must keep running.
+close_app_window() {
+    local pid cmd
+    command -v pgrep >/dev/null || return 0
+    for pid in $(pgrep -f openhop_app 2>/dev/null || true); do
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        [[ "$pid" == "$$" || "$pid" == "$PPID" ]] && continue
+        cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+        case "$cmd" in
+            *python*openhop_app*--worker*|*python*openhop_app*--lane*|*python*openhop_app*--hop*|*python*openhop_app*--doctor*|*python*openhop_app*--firewall*)
+                continue ;;
+            *python*openhop_app*)
+                kill "$pid" 2>/dev/null || true ;;
+        esac
+    done
+    sleep 1
+}
+
+close_app_window
 mkdir -p "$DEST/app" "$DEST/scripts"
 python3 -m venv "$DEST/venv"
 "$DEST/venv/bin/python" -m pip install --upgrade pip
