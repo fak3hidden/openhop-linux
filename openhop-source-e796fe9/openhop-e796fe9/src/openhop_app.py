@@ -108,6 +108,7 @@ from ouc_common import (
     fetch_opencode_aaaa_pool,
     find_opencode_cli,
     find_opencode_desktop,
+    desktop_launch_command,
     find_warp_cli,
     get_egress_v6,
     get_warp_local_v6,
@@ -4118,8 +4119,8 @@ class AvatarControlApi:
     def launch_desktop(self) -> dict:
         desktop = find_opencode_desktop()
         if not desktop:
-            return {"ok": False, "message": L("OpenCode Desktop isn't installed (OpenCode.exe not found).",
-                                              "OpenCode Desktop no está instalado (no se encuentra OpenCode.exe).")}
+            return {"ok": False, "message": L("OpenCode Desktop was not found. Install it or add its launcher to your applications menu.",
+                                              "No se encontró OpenCode Desktop. Instálalo o añade su lanzador al menú de aplicaciones.")}
 
         # Clear any client-side rate limit lockouts
         clear_opencode_free_limit()
@@ -4133,7 +4134,7 @@ class AvatarControlApi:
                 if sys.platform == "win32" and hasattr(os, "startfile"):
                     os.startfile(desktop)
                 else:
-                    subprocess.Popen([desktop], close_fds=True)
+                    subprocess.Popen(desktop_launch_command(desktop), close_fds=True)
             except Exception as exc:
                 return {"ok": False, "message": L(f"Couldn't open OpenCode Desktop: {exc}",
                                                   f"No se pudo abrir OpenCode Desktop: {exc}")}
@@ -4170,7 +4171,7 @@ class AvatarControlApi:
         if not launched:
             flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) if sys.platform == "win32" else 0
             subprocess.Popen(
-                [desktop, f"--proxy-server={proxy_url}", "--proxy-bypass-list=127.0.0.1;localhost;::1;*.local"],
+                [*desktop_launch_command(desktop), f"--proxy-server={proxy_url}", "--proxy-bypass-list=127.0.0.1;localhost;::1;*.local"],
                 env=env,
                 creationflags=flags,
                 close_fds=False if sys.platform == "win32" else True,

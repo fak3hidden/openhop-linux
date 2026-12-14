@@ -48,3 +48,16 @@ variants together. `uninstall.sh` does not remove the Python desktop install.
 Before removing the desktop install, turn off protection and restore OpenCode's
 normal connection in the app, then close it, disable/remove its two user
 services, remove its menu/autostart entries, and remove the openhop data directory.
+
+## Finding OpenCode Desktop (Pop!_OS / Gear Lever)
+
+Openhop checks Linux application-menu entries in the XDG user/system data
+locations, including Flatpak exports. This picks up Gear Lever's generated
+launchers and their AppImage paths, even when the AppImage lives in a custom
+folder. It preserves launcher arguments and paths containing spaces.
+
+Without a menu entry, it also checks common installed executable locations and
+executable OpenCode AppImages in `~/AppImages`, `~/Applications`, `~/Downloads`,
+`~/.local/bin`, `~/.local/share/AppImage`, and `~/Desktop`. The AppImage does not
+need “desktop” in its filename. For other locations, integrate the AppImage
+using Gear Lever so it appears in your applications menu.

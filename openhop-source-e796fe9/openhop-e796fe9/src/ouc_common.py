@@ -345,6 +345,73 @@ def find_opencode_desktop() -> str | None:
 _LINUX_DESKTOP_NAMES = ("ai.opencode", "opencode-desktop", "OpenCode", "opencode-electron", "ai.opencode.desktop")
 
 
+def desktop_launch_command(target: str) -> list[str]:
+    """Expand a Linux application-menu entry without invoking a shell.
+
+    AppImage managers (including Gear Lever) publish the actual executable in
+    Exec; Flatpak entries likewise include their required launcher arguments.
+    """
+    if IS_WINDOWS or not target.endswith(".desktop"):
+        return [target]
+    import configparser
+    import shlex
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.read(target, encoding="utf-8")
+    entry = parser["Desktop Entry"]
+    if entry.get("Type", "Application") != "Application" or entry.getboolean("Hidden", fallback=False):
+        raise ValueError("Not an active application entry")
+    argv = shlex.split(entry.get("Exec", ""))
+    command = []
+    for arg in argv:
+        if arg in ("%f", "%F", "%u", "%U"):
+            continue  # Launch without documents/URLs.
+        if arg == "%i":
+            if entry.get("Icon"):
+                command.extend(["--icon", entry["Icon"]])
+        elif arg == "%c":
+            command.append(entry.get("Name", "OpenCode"))
+        elif arg == "%k":
+            command.append(target)
+        elif re.search(r"%(?!%)", arg.replace("%%", "")):
+            raise ValueError("Unsupported desktop field code")
+        else:
+            command.append(arg.replace("%%", "%"))
+    if not command:
+        raise ValueError("Empty application command")
+    exe = command[0]
+    if not (Path(exe).is_file() and os.access(exe, os.X_OK)) and not shutil.which(exe):
+        raise ValueError("Application launcher no longer exists")
+    return command
+
+
+def _linux_opencode_menu_entry() -> str | None:
+    import configparser
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    roots = [data_home, Path.home() / ".local/share/flatpak/exports/share",
+             Path("/var/lib/flatpak/exports/share"), *map(Path, data_dirs.split(":"))]
+    seen = set()
+    for root in roots:
+        for entry in sorted((root / "applications").glob("*.desktop")):
+            if entry.name in seen:
+                continue
+            seen.add(entry.name)  # User entries override system entries, including Hidden=true.
+            try:
+                parser = configparser.ConfigParser(interpolation=None, strict=False)
+                parser.read(entry, encoding="utf-8")
+                section = parser["Desktop Entry"]
+                identity = entry.stem + " " + section.get("Name", "")
+                if "opencode" not in re.sub(r"[\s_-]", "", identity).lower():
+                    continue
+                cmd = desktop_launch_command(str(entry))
+                if any(is_own_path(arg) for arg in cmd if arg.startswith("/")):
+                    continue
+                return str(entry)
+            except (OSError, ValueError, KeyError, configparser.Error):
+                continue
+    return None
+
+
 def _find_opencode_desktop_linux() -> str | None:
     try:
         import psutil
@@ -358,7 +425,10 @@ def _find_opencode_desktop_linux() -> str | None:
                 pass
     except Exception:
         pass
-    for name in ("opencode-desktop",):
+    menu_entry = _linux_opencode_menu_entry()
+    if menu_entry:
+        return menu_entry
+    for name in _LINUX_DESKTOP_NAMES:
         found = shutil.which(name)
         if found and not is_own_path(found):
             return found
@@ -368,10 +438,11 @@ def _find_opencode_desktop_linux() -> str | None:
             c = d / name
             if c.is_file() and os.access(c, os.X_OK):
                 return str(c)
-    for d in (Path.home() / "Applications", Path.home() / "Downloads", Path.home() / ".local" / "bin", Path.home() / "Desktop"):
+    for d in (Path.home() / "Applications", Path.home() / "Downloads", Path.home() / ".local" / "bin", Path.home() / "Desktop",
+              Path.home() / "AppImages", Path.home() / ".local/share/AppImage"):
         try:
             for c in sorted(d.glob("*.AppImage")):
-                if "opencode" in c.name.lower() and "desktop" in c.name.lower():
+                if "opencode" in c.name.lower() and os.access(c, os.X_OK):
                     return str(c)
         except Exception:
             pass
