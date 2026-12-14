@@ -4063,6 +4063,38 @@ class AvatarControlApi:
         """
         try:
             import psutil
+            target = find_opencode_desktop()
+            if not target:
+                return {"ok": False, "message": L("OpenCode Desktop was not found. Install it or add its launcher to your applications menu.",
+                                                  "No se encontró OpenCode Desktop. Instálalo o añade su lanzador al menú de aplicaciones.")}
+            if sys.platform != "win32":
+                cmd = desktop_launch_command(target)
+                needles = {os.path.realpath(target)}
+                needles.update(os.path.realpath(a) for a in cmd if a.startswith("/"))
+                running = []
+                for p in psutil.process_iter(["cmdline"]):
+                    try:
+                        if p.pid != os.getpid() and any(os.path.realpath(str(a)) in needles for a in (p.info.get("cmdline") or [])):
+                            running.append(p)
+                    except Exception:
+                        pass
+                for p in running:
+                    try:
+                        p.terminate()
+                    except Exception:
+                        pass
+                _gone, alive = psutil.wait_procs(running, timeout=8)
+                for p in alive:
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+                psutil.wait_procs(alive, timeout=5)
+                res = self.launch_desktop()
+                if not res.get("ok"):
+                    return res
+                return {"ok": True, "message": L("Done. OpenCode is opening again with openhop's changes.",
+                                                "Hecho. OpenCode se está abriendo otra vez con los cambios de openhop.")}
             import desktop_brand
             d = desktop_brand.desktop_dir()
             if not d:

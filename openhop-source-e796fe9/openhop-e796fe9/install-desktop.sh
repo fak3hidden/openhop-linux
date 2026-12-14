@@ -8,6 +8,9 @@ DEST="${XDG_DATA_HOME:-$HOME/.local/share}/openhop"
 command -v python3 >/dev/null || { echo 'Install Python 3.10+ and its venv package first.' >&2; exit 1; }
 python3 -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
 command -v warp-cli >/dev/null || { echo 'Install Cloudflare WARP and accept its terms before continuing.' >&2; exit 1; }
+# Close a running copy first: the launcher signals the existing window, so a
+# stale instance would keep running (and showing old errors) after the update.
+pkill -f "$DEST/venv/bin/python3 -m openhop_app" 2>/dev/null || true
 mkdir -p "$DEST/app" "$DEST/scripts"
 python3 -m venv "$DEST/venv"
 "$DEST/venv/bin/python" -m pip install --upgrade pip

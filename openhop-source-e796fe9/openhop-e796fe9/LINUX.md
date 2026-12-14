@@ -61,3 +61,21 @@ executable OpenCode AppImages in `~/AppImages`, `~/Applications`, `~/Downloads`,
 `~/.local/bin`, `~/.local/share/AppImage`, and `~/Desktop`. The AppImage does not
 need “desktop” in its filename. For other locations, integrate the AppImage
 using Gear Lever so it appears in your applications menu.
+
+## Updating
+
+Run from your source folder:
+
+```sh
+bash update.sh
+```
+
+The updater confirms before proceeding, pulls the current branch from its
+upstream (or origin when none is configured), closes the running Openhop app so
+the new code actually replaces the old copy, reruns the desktop installer, and
+restarts only the Openhop user services that were already running. It keeps your settings and
+WARP installation. Run as your normal user, not with sudo. A clean Git checkout
+and a terminal are required; it will not discard edits, switch branches, or
+merge divergent history. Reopen Openhop after the update finishes. Installation
+is not transactional: if dependency installation fails, resolve the reported
+error and rerun the updater.
