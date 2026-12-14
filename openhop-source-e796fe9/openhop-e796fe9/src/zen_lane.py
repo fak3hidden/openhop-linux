@@ -10,6 +10,7 @@ import time
 from ouc_common import (
     find_opencode_cli,
     find_opencode_desktop,
+    desktop_launch_command,
     find_warp_cli,
     get_warp_local_v6,
     run_warp,
@@ -91,7 +92,7 @@ def main() -> int:
     if desktop_mode:
         target = find_opencode_desktop()
         if not target:
-            print("OpenCode.exe desktop app not found.", file=sys.stderr)
+            print("OpenCode Desktop app not found. Install it or add it to your applications menu.", file=sys.stderr)
             return 1
     else:
         target = find_opencode_cli()
@@ -104,7 +105,7 @@ def main() -> int:
 
     from ouc_common import is_openhop_off
     if is_openhop_off():   # master switch off: plain OpenCode on the normal connection
-        launch = [target, *args]
+        launch = [*(desktop_launch_command(target) if desktop_mode else [target]), *args]
         if target.lower().endswith((".cmd", ".bat")):
             launch = [os.environ.get("COMSPEC", "cmd.exe"), "/c", *launch]
         return subprocess.run(launch).returncode
@@ -139,7 +140,7 @@ def main() -> int:
     elif _should_add_standalone(launch_args):
         launch_args = ["--standalone", *launch_args]
 
-    cmd = [target, *launch_args]
+    cmd = [*(desktop_launch_command(target) if desktop_mode else [target]), *launch_args]
     if target.lower().endswith((".cmd", ".bat")):
         cmd = [os.environ.get("COMSPEC", "cmd.exe"), "/c", *cmd]
 

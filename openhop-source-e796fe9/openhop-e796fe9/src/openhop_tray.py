@@ -130,6 +130,9 @@ def _autostart_command() -> str:
 
 
 def autostart_enabled() -> bool:
+    if sys.platform != "win32":
+        import ouc_linux
+        return ouc_linux.autostart_enabled()
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
@@ -140,6 +143,9 @@ def autostart_enabled() -> bool:
 
 
 def set_autostart(enable: bool) -> bool:
+    if sys.platform != "win32":
+        import ouc_linux
+        return ouc_linux.set_autostart(enable)
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:

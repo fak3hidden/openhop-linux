@@ -39,7 +39,7 @@ if str(_BUNDLE) not in sys.path:
 # If it doesn't exist at all, openhop's own code never ran (antivirus or Windows blocked the exe).
 _CLI_FLAGS = ("--worker", "--lane", "--hop", "--doctor", "--firewall")
 _GUI_RUN = not (sys.argv[1:2] and sys.argv[1] in _CLI_FLAGS)
-_STARTUP_LOG = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "openhop" / "logs" / "startup.log"
+_STARTUP_LOG = (Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) if sys.platform == "win32" else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")) / "openhop/logs/startup.log"
 _FAULT_FILE = None
 
 
@@ -108,6 +108,7 @@ from ouc_common import (
     fetch_opencode_aaaa_pool,
     find_opencode_cli,
     find_opencode_desktop,
+    desktop_launch_command,
     find_warp_cli,
     get_egress_v6,
     get_warp_local_v6,
@@ -137,7 +138,7 @@ HEARTBEAT_STALE = 240.0
 # Shim names used by Opencode Unlimited (before 3.0); deleted when found.
 _OLD_SHIMS = ("opencode-unlimited-hop.cmd", "opencode-unlimited-doctor.cmd",
               "opencode-unlimited-keeper.cmd", "opencode-unlimited-guard.cmd")
-DETACHED_PROCESS = 0x00000008
+DETACHED_PROCESS = 0x00000008 if sys.platform == "win32" else 0
 _WORKER_FILES = (
     "ouc_common.py",
     "ouc_firewall.py",
@@ -204,6 +205,8 @@ def _enable_dark_titlebar() -> None:
 
 
 def _is_mutex_held(name: str) -> bool:
+    if sys.platform != "win32":
+        return is_mutex_held(name)
     kernel32 = ctypes.windll.kernel32
     kernel32.OpenMutexW.restype = ctypes.c_void_p
     handle = kernel32.OpenMutexW(0x00100000, False, f"Local\\{name}")
@@ -270,6 +273,10 @@ def clear_opencode_free_limit() -> int:
 
 
 def _task_exists(task_name: str) -> bool:
+    if sys.platform != "win32":
+        import ouc_linux
+        name = "keeper" if task_name == TASK_KEEPER else "guard"
+        return ouc_linux.unit_enabled(name) if task_name in (TASK_KEEPER, TASK_GUARD) else False
     try:
         res = run_hidden(["schtasks", "/Query", "/TN", task_name], timeout=5.0)
         return res.returncode == 0
@@ -439,6 +446,11 @@ def _deploy_scripts_and_shims() -> dict[str, str]:
         if src.is_file():
             shutil.copy2(src, SCRIPTS_DIR / fname)
 
+    if sys.platform != "win32":
+        import ouc_linux
+        ouc_linux.write_shims()
+        return {"scripts_dir": str(SCRIPTS_DIR), "bin_dir": str(BIN_DIR)}
+
     # Frozen: the shims must call openhop.exe (a user's PC may have no Python at all, and a shim pointing inside
     # PyInstaller's temp folder dies with the app). From source: the Python that is running this file.
     py_exe = None if getattr(sys, "frozen", False) else sys.executable
@@ -556,6 +568,9 @@ def _task_is_current(name: str) -> bool | None:
     """None: no sign-in task. False: the task runs another program: an exe that was moved, deleted or replaced by
     a download somewhere else, or a Python installed on the PC. Windows still says the task started, but the worker
     never comes up, so the switch in the window turns itself off again."""
+    if sys.platform != "win32":
+        import ouc_linux
+        return True if ouc_linux.unit_exists(name) else None
     found = _task_action(_WORKERS[name][1])
     if found is None:
         return None
@@ -599,6 +614,14 @@ def _launch_worker(name: str, wait: float) -> tuple[bool, str]:
             return False, how
         _worker_start_until[name] = time.monotonic() + 25
         return True, "starting"
+
+    if sys.platform != "win32":
+        import ouc_linux
+        if ouc_linux.systemd_available() and ouc_linux.write_units() and ouc_linux.start_unit(name):
+            return _wait_up("systemd user service")
+        process = subprocess.Popen([sys.executable, str(SCRIPTS_DIR / script)], start_new_session=True,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return _wait_up("background daemon", process)
 
     if _task_is_current(name):   # a task for another program would "start" and run nothing
         res = run_hidden(["schtasks", "/Run", "/TN", task_name], timeout=8.0)
@@ -944,6 +967,9 @@ def _recent_opencode_errors(limit: int = 8) -> list[dict]:
 
 
 def _update_user_path(add: bool) -> bool:
+    if sys.platform != "win32":
+        import ouc_linux
+        return ouc_linux.update_shell_path(add)
     import winreg
 
     target = str(BIN_DIR).rstrip("\\")
@@ -966,6 +992,9 @@ def _update_user_path(add: bool) -> bool:
 
 
 def _user_path_has_bin() -> bool:
+    if sys.platform != "win32":
+        import ouc_linux
+        return ouc_linux.shell_path_has_bin()
     import winreg
 
     target = str(BIN_DIR).rstrip("\\").lower()
@@ -1270,9 +1299,19 @@ class AvatarControlApi:
 
     # ---- custom title bar (called from the HTML frame) ----
     def win_minimize(self) -> dict:
+        if sys.platform != "win32":
+            self._window.minimize()
+            return {"maximized": self._frame._maximized}
         return self._frame.minimize()
 
     def win_toggle_maximize(self) -> dict:
+        if sys.platform != "win32":
+            if self._frame._maximized:
+                self._window.restore()
+            else:
+                self._window.maximize()
+            self._frame._maximized = not self._frame._maximized
+            return {"maximized": self._frame._maximized}
         return self._frame.toggle_maximize()
 
     def win_close(self) -> dict:
@@ -1911,12 +1950,18 @@ class AvatarControlApi:
         return {"ok": True, "message": L("Notification sent.", "Notificación enviada.")}
 
     def win_begin(self, kind: str) -> dict:
+        if sys.platform != "win32":
+            return {"ok": False}  # Native Linux window manager handles dragging/resizing.
         return self._frame.begin(str(kind))
 
     def win_step(self) -> None:
+        if sys.platform != "win32":
+            return
         self._frame.step()
 
     def win_end(self) -> dict:
+        if sys.platform != "win32":
+            return {"maximized": self._frame._maximized}
         return self._frame.end()
 
     def _startup_sync(self) -> None:
@@ -3515,6 +3560,9 @@ class AvatarControlApi:
                 _disabled_flag(name).write_text("1", encoding="utf-8")
             except Exception:
                 pass
+            if sys.platform != "win32":
+                import ouc_linux
+                ouc_linux.stop_unit(name)
             killed = _stop_worker_processes(name)
             if name == "keeper":
                 # The keeper hosts the proxy OpenCode is wired to; unwire it so OpenCode
@@ -3686,6 +3734,12 @@ class AvatarControlApi:
         }
 
     def toggle_autostart(self, enable: bool) -> dict:
+        if sys.platform != "win32":
+            import ouc_linux
+            if enable:
+                _deploy_scripts_and_shims()
+            ok, message = ouc_linux.set_units_enabled(enable)
+            return {"ok": ok, "message": message}
         if not enable:
             for tn in (TASK_KEEPER, TASK_GUARD):
                 run_hidden(["schtasks", "/Delete", "/TN", tn, "/F"], timeout=8.0)
@@ -4009,6 +4063,38 @@ class AvatarControlApi:
         """
         try:
             import psutil
+            target = find_opencode_desktop()
+            if not target:
+                return {"ok": False, "message": L("OpenCode Desktop was not found. Install it or add its launcher to your applications menu.",
+                                                  "No se encontró OpenCode Desktop. Instálalo o añade su lanzador al menú de aplicaciones.")}
+            if sys.platform != "win32":
+                cmd = desktop_launch_command(target)
+                needles = {os.path.realpath(target)}
+                needles.update(os.path.realpath(a) for a in cmd if a.startswith("/"))
+                running = []
+                for p in psutil.process_iter(["cmdline"]):
+                    try:
+                        if p.pid != os.getpid() and any(os.path.realpath(str(a)) in needles for a in (p.info.get("cmdline") or [])):
+                            running.append(p)
+                    except Exception:
+                        pass
+                for p in running:
+                    try:
+                        p.terminate()
+                    except Exception:
+                        pass
+                _gone, alive = psutil.wait_procs(running, timeout=8)
+                for p in alive:
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+                psutil.wait_procs(alive, timeout=5)
+                res = self.launch_desktop()
+                if not res.get("ok"):
+                    return res
+                return {"ok": True, "message": L("Done. OpenCode is opening again with openhop's changes.",
+                                                "Hecho. OpenCode se está abriendo otra vez con los cambios de openhop.")}
             import desktop_brand
             d = desktop_brand.desktop_dir()
             if not d:
@@ -4065,8 +4151,8 @@ class AvatarControlApi:
     def launch_desktop(self) -> dict:
         desktop = find_opencode_desktop()
         if not desktop:
-            return {"ok": False, "message": L("OpenCode Desktop isn't installed (OpenCode.exe not found).",
-                                              "OpenCode Desktop no está instalado (no se encuentra OpenCode.exe).")}
+            return {"ok": False, "message": L("OpenCode Desktop was not found. Install it or add its launcher to your applications menu.",
+                                              "No se encontró OpenCode Desktop. Instálalo o añade su lanzador al menú de aplicaciones.")}
 
         # Clear any client-side rate limit lockouts
         clear_opencode_free_limit()
@@ -4080,7 +4166,7 @@ class AvatarControlApi:
                 if sys.platform == "win32" and hasattr(os, "startfile"):
                     os.startfile(desktop)
                 else:
-                    subprocess.Popen([desktop], close_fds=True)
+                    subprocess.Popen(desktop_launch_command(desktop), close_fds=True)
             except Exception as exc:
                 return {"ok": False, "message": L(f"Couldn't open OpenCode Desktop: {exc}",
                                                   f"No se pudo abrir OpenCode Desktop: {exc}")}
@@ -4117,7 +4203,7 @@ class AvatarControlApi:
         if not launched:
             flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) if sys.platform == "win32" else 0
             subprocess.Popen(
-                [desktop, f"--proxy-server={proxy_url}", "--proxy-bypass-list=127.0.0.1;localhost;::1;*.local"],
+                [*desktop_launch_command(desktop), f"--proxy-server={proxy_url}", "--proxy-bypass-list=127.0.0.1;localhost;::1;*.local"],
                 env=env,
                 creationflags=flags,
                 close_fds=False if sys.platform == "win32" else True,
@@ -4265,7 +4351,12 @@ class AvatarControlApi:
     def open_logs_folder(self) -> dict:
         """The data folder (settings, guard/keeper logs). Kept under this name: the Setup button calls it."""
         ensure_dirs()
-        os.startfile(str(DEST_DIR))  # type: ignore[attr-defined]
+        if sys.platform == "win32":
+            os.startfile(str(DEST_DIR))
+        else:
+            import ouc_linux
+            if not ouc_linux.open_path(str(DEST_DIR)):
+                return {"ok": False, "message": "No desktop file manager found."}
         return {"ok": True, "message": L(f"Opened {DEST_DIR}", f"Abierto {DEST_DIR}")}
 
     def open_logs_dir(self) -> dict:
@@ -4527,6 +4618,8 @@ def _run_cli_mode(argv: list[str]) -> int | None:
 
 def _is_webview2_available() -> bool:
     """Check registry for installed Microsoft Edge WebView2 Runtime or Edge Canary/Beta/Dev."""
+    if sys.platform != "win32":
+        return True  # Linux uses QtWebEngine, not Microsoft WebView2.
     try:
         import winreg
         keys = (
@@ -4608,6 +4701,9 @@ def _log_startup_error(exc: Exception) -> None:
         (log_dir / "openhop_error.log").write_text(err_text, encoding="utf-8")
     except Exception:
         pass
+    if sys.platform != "win32":
+        print(f"openhop could not start: {exc}. See {DEST_DIR / 'logs/openhop_error.log'}", file=sys.stderr)
+        return
     MB_OK = 0x00000000
     MB_ICONERROR = 0x00000010
     netfx = _netfx_problem(exc)
@@ -4891,12 +4987,17 @@ def main() -> int:
     # Only one openhop window process. A copy that is still starting has no window yet, so
     # FindWindow above can't see it: the named mutex can.
     ui_lock = acquire_mutex(MUTEX_UI)
-    if ui_lock is None and "--updated" not in sys.argv[1:]:
+    if sys.platform == "win32" and ui_lock is None and "--updated" not in sys.argv[1:]:
         if _wait_for_starting_copy(show=not start_in_tray):
             return 0
 
     # Close windows of older versions (background workers keep running; see _startup_sync).
-    killed = _kill_previous_instances()
+    if sys.platform != "win32" and ui_lock is None:
+        request = DEST_DIR / "run" / "open_request"
+        request.parent.mkdir(parents=True, exist_ok=True)
+        request.write_text(str(time.time()), encoding="utf-8")
+        return 0
+    killed = _kill_previous_instances() if sys.platform == "win32" else 0
     if killed:
         _startup_log(f"closed {killed} older openhop window(s)")
     if ui_lock is None:
@@ -4950,7 +5051,7 @@ def main() -> int:
         min_size=(980, 680),
         background_color="#0a0d13",
         text_select=True,
-        frameless=True,
+        frameless=sys.platform == "win32",
         easy_drag=False,
         shadow=True,
         hidden=start_in_tray,
@@ -4978,7 +5079,7 @@ def main() -> int:
     if start_in_tray and not api._tray:
         window.events.loaded += lambda: window.show()  # no tray -> never leave an invisible app behind
     start_kwargs: dict = {
-        "gui": "edgechromium",
+        "gui": "edgechromium" if sys.platform == "win32" else "qt",
         "debug": False,
         "storage_path": str(cache_dir),
         "private_mode": False,
