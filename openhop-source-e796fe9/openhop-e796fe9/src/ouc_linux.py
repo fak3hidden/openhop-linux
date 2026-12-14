@@ -221,7 +221,6 @@ def write_shims() -> None:
         "openhop-doctor": f"exec {py} {s('doctor.py')} \"$@\"",
         "openhop-keeper": f"exec {py} {s('warp_keeper.py')} \"$@\"",
         "openhop-guard": f"exec {py} {s('zen_guard.py')} \"$@\"",
-        "openhop-uninstall": f"exec {py} {app} --uninstall \"$@\"",
     }
     BIN_DIR.mkdir(parents=True, exist_ok=True)
     for name, line in shims.items():

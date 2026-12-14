@@ -22,7 +22,7 @@ BRAND = "openhop"
 # Before 3.0 the app was called "Opencode Unlimited". These names are only used to migrate old installs
 # and to recognise (and clean up) what an old version left behind.
 OLD_BRAND = "opencode-unlimited"
-CREATE_NO_WINDOW = 0x08000000
+CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 IS_WINDOWS = sys.platform == "win32"
 IS_LINUX = sys.platform.startswith("linux")
 # Only Windows knows creationflags; elsewhere the flag must be 0.

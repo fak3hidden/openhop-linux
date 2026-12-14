@@ -46,6 +46,12 @@ It's free and open source (MIT). It never asks for money or an account.
 
 You do **not** need Python or any coding knowledge.
 
+## Linux desktop
+
+For the Python desktop app on Linux, see **[Linux installation](LINUX.md)**.
+Run `bash install-desktop.sh` from this source folder after installing the prerequisites.
+The existing `install.sh` is the legacy CLI-only setup.
+
 ## Install (a few minutes)
 
 1. **Install OpenCode** and open it once so it sets itself up.
